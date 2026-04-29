@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 
+// Must be set before config.js is imported (via agent.js)
+process.env.SERVICES = "svc_test";
+process.env.REPO_MAP = '{"svc_test":"owner/repo"}';
+
 jest.unstable_mockModule("@anthropic-ai/sdk", () => ({
   default: class Anthropic {
     get messages() {
