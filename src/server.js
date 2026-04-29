@@ -2,11 +2,21 @@ import express from "express";
 import cron from "node-cron";
 import { fileURLToPath } from "url";
 import { config } from "./config.js";
-import { runScan } from "./scanner.js";
-import { createStore } from "./dedup.js";
-import path from "path";
+import { runScan, getStore } from "./scanner.js";
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url);
+
+function esc(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+if (!config.scanSecret) {
+  console.warn("[server] WARNING: SCAN_SECRET is not set — POST /scan is disabled (returns 401)");
+}
 
 const app = express();
 
@@ -16,17 +26,17 @@ app.get("/", (req, res) => {
 
 app.get("/incidents", async (req, res) => {
   try {
-    const store = await createStore(path.join(config.dataDir, "incidents.db"));
+    const store = await getStore();
     const rows = store.listIncidents(50);
     const html = `<html><body>
       <h2>FastFix Ops Incidents</h2>
       <table border="1" cellpadding="6">
         <tr><th>Fingerprint</th><th>Service</th><th>Source</th><th>Message</th><th>Count</th><th>Status</th><th>PR</th><th>Last Seen</th></tr>
         ${rows.map((r) => `<tr>
-          <td>${r.fingerprint}</td><td>${r.service_id}</td><td>${r.source}</td>
-          <td>${(r.message || "").slice(0, 80)}</td><td>${r.count}</td><td>${r.status}</td>
-          <td>${r.pr_url ? `<a href="${r.pr_url}">PR</a>` : "-"}</td>
-          <td>${r.last_seen}</td>
+          <td>${esc(r.fingerprint)}</td><td>${esc(r.service_id)}</td><td>${esc(r.source)}</td>
+          <td>${esc((r.message || "").slice(0, 80))}</td><td>${esc(r.count)}</td><td>${esc(r.status)}</td>
+          <td>${r.pr_url ? `<a href="${esc(r.pr_url)}">PR</a>` : "-"}</td>
+          <td>${esc(r.last_seen)}</td>
         </tr>`).join("")}
       </table>
     </body></html>`;

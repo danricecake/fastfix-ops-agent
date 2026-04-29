@@ -8,16 +8,13 @@ process.env.DATA_DIR = "./data";
 
 jest.unstable_mockModule("../src/scanner.js", () => ({
   runScan: jest.fn().mockResolvedValue(undefined),
+  getStore: jest.fn().mockResolvedValue({
+    listIncidents: jest.fn().mockReturnValue([]),
+  }),
 }));
 jest.unstable_mockModule("node-cron", () => ({
   default: { schedule: jest.fn() },
 }));
-jest.unstable_mockModule("../src/dedup.js", () => ({
-  createStore: jest.fn().mockResolvedValue({
-    listIncidents: jest.fn().mockReturnValue([]),
-  }),
-}));
-
 const { default: request } = await import("supertest");
 const { app } = await import("../src/server.js");
 
@@ -25,6 +22,7 @@ test("GET / returns ok", async () => {
   const res = await request(app).get("/");
   expect(res.status).toBe(200);
   expect(res.body.status).toBe("ok");
+  expect(res.body.next_scan).toBeTruthy();
 });
 
 test("POST /scan requires auth", async () => {
@@ -33,9 +31,11 @@ test("POST /scan requires auth", async () => {
 });
 
 test("POST /scan with valid token triggers scan", async () => {
+  const { runScan } = await import("../src/scanner.js");
   const res = await request(app)
     .post("/scan")
     .set("Authorization", "Bearer test-secret");
   expect(res.status).toBe(200);
   expect(res.body.status).toBe("scan started");
+  expect(runScan).toHaveBeenCalled();
 });

@@ -7,10 +7,11 @@ import { sendAlert } from "./email.js";
 import { createStore } from "./dedup.js";
 import path from "path";
 
-// Cache the Promise to prevent race conditions when cron + POST /scan fire concurrently
+// Cache the store Promise — prevents duplicate DB init on concurrent cron + POST /scan calls
 let _storePromise = null;
+let _scanRunning = false;
 
-async function getStore() {
+export async function getStore() {
   if (!_storePromise) {
     _storePromise = createStore(path.join(config.dataDir, "incidents.db"));
   }
@@ -18,6 +19,12 @@ async function getStore() {
 }
 
 export async function runScan() {
+  if (_scanRunning) {
+    console.log("[scanner] Scan already in progress, skipping");
+    return;
+  }
+  _scanRunning = true;
+  try {
   console.log("[scanner] Starting scan at", new Date().toISOString());
   const store = await getStore();
   const since = new Date(Date.now() - config.dedupHours * 3600 * 1000);
@@ -62,7 +69,15 @@ export async function runScan() {
       store.markSeen(incident.fingerprint, { ...incident });
       console.log(`[scanner] New incident: ${incident.exceptionType} in ${repo}`);
 
-      const result = await runAgentSession({ ...incident, repo });
+      let result;
+      try {
+        result = await runAgentSession({ ...incident, repo });
+      } catch (e) {
+        console.error(`[scanner] Agent session failed for ${incident.fingerprint}:`, e.message);
+        store.updateStatus(incident.fingerprint, "agent_error");
+        continue;
+      }
+
       store.updateStatus(incident.fingerprint, result.status, result.prUrl);
 
       if (result.prUrl) {
@@ -78,4 +93,7 @@ export async function runScan() {
   }
 
   console.log("[scanner] Scan complete");
+  } finally {
+    _scanRunning = false;
+  }
 }
